@@ -1,5 +1,12 @@
 import React, { useState } from "react";
-import { Stepper, Step, StepLabel, Button, Box } from "@mui/material";
+import {
+  Stepper,
+  Step,
+  StepLabel,
+  Button,
+  Box,
+  Typography,
+} from "@mui/material";
 import { FormProvider, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { basicInfoSchema, detailsSchema, fullSchema } from "./schema";
@@ -16,23 +23,48 @@ export default function CreateFormStepper() {
   });
 
   const [activeStep, setActiveStep] = useState(0);
+  const [stepErrors, setStepErrors] = useState<Record<number, string | null>>(
+    {}
+  );
 
   const stepSchemas = [basicInfoSchema, detailsSchema];
 
-  const handleNext = async () => {
-    if (activeStep < stepSchemas.length) {
-      const currentSchema = stepSchemas[activeStep];
-      const currentData = methods.getValues();
-      const result = currentSchema.safeParse(currentData);
-      if (!result.success) {
-        await methods.trigger(); // show errors
-        return;
-      }
+  const validateStep = async (stepIndex: number) => {
+    const schema = stepSchemas[stepIndex];
+    if (!schema) return true; // no schema for review step
+    const currentData = methods.getValues();
+    const result = schema.safeParse(currentData);
+    if (!result.success) {
+      await methods.trigger(); // show field errors
+      // Save the first error message for this step
+      const firstError =
+        Object.values(result.error.flatten().fieldErrors)[0]?.[0] ||
+        "Invalid data";
+      setStepErrors((prev) => ({ ...prev, [stepIndex]: firstError }));
+      return false;
     }
+    setStepErrors((prev) => ({ ...prev, [stepIndex]: null })); // clear errors
+    return true;
+  };
+
+  const handleNext = async () => {
+    if (!(await validateStep(activeStep))) return;
     setActiveStep((prev) => prev + 1);
   };
 
   const handleBack = () => setActiveStep((prev) => prev - 1);
+
+  const handleStepClick = async (targetStep: number) => {
+    if (targetStep === activeStep) return;
+    if (targetStep < activeStep) {
+      setActiveStep(targetStep);
+      return;
+    }
+    for (let step = activeStep; step < targetStep; step++) {
+      if (!(await validateStep(step))) return;
+    }
+    setActiveStep(targetStep);
+  };
 
   const onSubmit = (data: FormData) => {
     console.log("Final submit", data);
@@ -46,9 +78,22 @@ export default function CreateFormStepper() {
         onSubmit={methods.handleSubmit(onSubmit)}
       >
         <Stepper activeStep={activeStep}>
-          {steps.map((label) => (
+          {steps.map((label, index) => (
             <Step key={label}>
-              <StepLabel>{label}</StepLabel>
+              <StepLabel
+                onClick={() => handleStepClick(index)}
+                sx={{ cursor: "pointer" }}
+                error={!!stepErrors[index]}
+                optional={
+                  stepErrors[index] ? (
+                    <Typography variant="caption" color="error">
+                      {stepErrors[index]}
+                    </Typography>
+                  ) : undefined
+                }
+              >
+                {label}
+              </StepLabel>
             </Step>
           ))}
         </Stepper>
